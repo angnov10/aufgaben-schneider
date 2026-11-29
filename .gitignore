@@ -1,0 +1,6 @@
+node_modules/
+.DS_Store
+downloaded_*
+test_screen_*.png
+test_e2e.js
+*.log

@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Aufgaben-Schneider – Matheaufgaben & Grafiken ausschneiden</title>
+  <meta name="description" content="Kostenlose Web-App zum präzisen Ausschneiden von Matheaufgaben und Grafiken aus PDFs und Bildern in Originalauflösung.">
+  
+  <!-- CSS -->
+  <link rel="stylesheet" href="style.css">
+
+  <!-- PDF.js (CDN mit fester Versionsnummer) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    // PDF.js Worker konfigurieren
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  </script>
+
+  <!-- JSZip (CDN mit fester Versionsnummer) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+  <div class="app-container">
+    <!-- Kopfzeile / Werkzeugleiste -->
+    <header class="app-header">
+      <div class="header-left">
+        <div class="logo">
+          <span class="logo-icon">✂️</span>
+          <span class="logo-title">Aufgaben-Schneider</span>
+        </div>
+
+        <label class="btn btn-primary file-btn" for="file-input" title="PDF oder Bild laden">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <span class="btn-text">Datei öffnen</span>
+          <input type="file" id="file-input" accept="application/pdf,image/png,image/jpeg,image/webp">
+        </label>
+      </div>
+
+      <!-- PDF-Seitensteuerung (wird nur bei mehrseitigen Dokumenten aktiv) -->
+      <div class="header-center" id="pdf-pagination" style="display: none;">
+        <button id="btn-prev-page" class="btn btn-icon" title="Vorherige Seite (Pfeiltaste links)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <span class="page-indicator">
+          Seite <input type="number" id="page-num-input" min="1" value="1"> / <span id="page-count">1</span>
+        </span>
+        <button id="btn-next-page" class="btn btn-icon" title="Nächste Seite (Pfeiltaste rechts)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+
+      <!-- Zoom & Werkzeuge -->
+      <div class="header-right">
+        <!-- Werkzeugauswahl: Rahmen ziehen vs. Seite verschieben -->
+        <div class="tool-switch">
+          <button id="tool-crop" class="tool-btn active" title="Rahmen zeichnen (Taste C)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M6 2v14a2 2 0 0 0 2 2h14"/>
+              <path d="M18 22V8a2 2 0 0 0-2-2H2"/>
+            </svg>
+            <span class="tool-label">Ausschneiden</span>
+          </button>
+          <button id="tool-pan" class="tool-btn" title="Verschieben / Hand (Taste H oder Leertaste)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 11V6a2 2 0 0 0-4 0v5"/>
+              <path d="M14 10V4a2 2 0 0 0-4 0v7"/>
+              <path d="M10 10.5V6a2 2 0 0 0-4 0v8"/>
+              <path d="M18 8a2 2 0 0 1 4 4v4a8 8 0 0 1-16 0v-2"/>
+            </svg>
+            <span class="tool-label">Verschieben</span>
+          </button>
+        </div>
+
+        <div class="zoom-controls">
+          <button id="btn-zoom-out" class="btn btn-icon" title="Verkleinern (-)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </button>
+          <button id="btn-zoom-reset" class="zoom-level-btn" title="Auf Fenstergröße anpassen">
+            <span id="zoom-value">100%</span>
+          </button>
+          <button id="btn-zoom-in" class="btn btn-icon" title="Vergrößern (+)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </button>
+        </div>
+
+        <!-- Sidebar umschalten (mobil / iPad) -->
+        <button id="btn-toggle-sidebar" class="btn btn-icon sidebar-toggle-btn" title="Ausschnitte-Leiste ein-/ausblenden">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+            <line x1="15" y1="3" x2="15" y2="21"/>
+          </svg>
+          <span class="crop-badge" id="crop-badge-count">0</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Hauptbereich -->
+    <main class="app-main">
+      <!-- Arbeitsfläche / Viewport -->
+      <div class="viewport-wrapper" id="viewport-wrapper">
+        <!-- Willkommens- / Drop-Zone-Zustand -->
+        <div class="drop-zone" id="drop-zone">
+          <div class="drop-zone-content">
+            <div class="drop-icon">📄</div>
+            <h2>PDF oder Bild hier ablegen</h2>
+            <p>Unterstützt mehrseitige PDFs, JPG, PNG &amp; WebP</p>
+            <div class="drop-actions">
+              <label class="btn btn-primary" for="file-input-inline">
+                Datei auswählen
+                <input type="file" id="file-input-inline" accept="application/pdf,image/png,image/jpeg,image/webp">
+              </label>
+            </div>
+            <div class="drop-hints">
+              <span>💡 Tipp: Bild oder Screenshot direkt mit <kbd>Strg</kbd>+<kbd>V</kbd> / <kbd>Cmd</kbd>+<kbd>V</kbd> einfügen</span>
+              <span>🔒 100% lokal &amp; datenschutzsicher – keine Daten verlassen deinen Browser</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lade-Indikator -->
+        <div class="loading-overlay" id="loading-overlay" style="display: none;">
+          <div class="spinner"></div>
+          <p id="loading-text">Seite wird in hoher Auflösung gerendert...</p>
+        </div>
+
+        <!-- Scroll- / Pan-Fläche -->
+        <div class="canvas-stage" id="canvas-stage" style="display: none;">
+          <div class="canvas-transform-layer" id="canvas-transform-layer">
+            <!-- Das Original-/PDF-Canvas -->
+            <canvas id="main-canvas"></canvas>
+
+            <!-- Interaktives Overlay für Zuschnittsrahmen -->
+            <div id="selection-layer" class="selection-layer"></div>
+          </div>
+        </div>
+
+        <!-- Schwebende Hilfsleiste unten für mobile/touch -->
+        <div class="floating-controls" id="floating-controls" style="display: none;">
+          <button id="float-fit-btn" class="float-btn" title="Einpassen">Einpassen</button>
+          <button id="float-orig-btn" class="float-btn" title="Originalgröße 100%">1:1</button>
+          <button id="float-clear-btn" class="float-btn text-danger" title="Rahmen dieser Seite löschen">Seite leeren</button>
+        </div>
+      </div>
+
+      <!-- Seitenleiste mit Zuschnitt-Vorschauen -->
+      <aside class="app-sidebar" id="app-sidebar">
+        <div class="sidebar-header">
+          <div class="sidebar-title-row">
+            <h3>Ausschnitte (<span id="total-crops-count">0</span>)</h3>
+            <button id="btn-close-sidebar" class="btn-close-mobile" title="Schließen">&times;</button>
+          </div>
+          <button id="btn-download-all-zip" class="btn btn-success btn-block" disabled title="Alle Ausschnitte als ZIP-Archiv herunterladen">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span>Alle als ZIP herunterladen</span>
+          </button>
+        </div>
+
+        <div class="sidebar-body" id="crops-list">
+          <div class="empty-crops-state" id="empty-crops-state">
+            <p class="empty-icon">✂️</p>
+            <p class="empty-title">Noch keine Ausschnitte</p>
+            <p class="empty-desc">Ziehe mit der Maus, dem Stift oder dem Finger einen Rahmen um eine Matheaufgabe.</p>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Toast-Benachrichtigung für Feedback ("Kopiert!") -->
+    <div id="toast" class="toast"></div>
+  </div>
+
+  <!-- JavaScript Logik -->
+  <script src="app.js"></script>
+</body>
+</html>
